@@ -1,0 +1,39 @@
+{
+  "name": "mike/ml-economia-dashboard",
+  "description": "Proyecto base de investigacion cientifica en economia y problemas sociales con ML en PHP",
+  "type": "project",
+  "require": {
+    "php": ">=8.1",
+    "php-ai/php-ml": "^0.10.0",
+    "vlucas/phpdotenv": "^5.6"
+  },
+  "autoload": {
+    "psr-4": {
+      "App\\": "src/"
+    }
+  },
+  "scripts": {
+    "db:setup": "php scripts/setup_database.php",
+    "db:seed": "php scripts/seed_data.php",
+    "serve": "php -S 127.0.0.1:8000 -t public public/router.php",
+    "start": "@serve",
+    "s": "@serve",
+    "serve:forever": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev_forever.ps1",
+    "db:backup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup_db.ps1",
+    "db:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/restore_db.ps1",
+    "healthcheck": "php scripts/healthcheck.php",
+    "dev": [
+      "@db:setup",
+      "@db:seed",
+      "@serve"
+    ],
+    "dev:no-seed": [
+      "@db:setup",
+      "@serve"
+    ],
+    "dev:forever": [
+      "@db:setup",
+      "@serve:forever"
+    ]
+  }
+}

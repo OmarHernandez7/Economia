@@ -1,0 +1,430 @@
+const state = {
+  businesses: [],
+  projects: [],
+  students: [],
+  products: [],
+};
+
+const money = (value) => `L ${Number(value || 0).toFixed(2)}`;
+const kpiBusinesses = document.getElementById("kpiBusinesses");
+const kpiProducts = document.getElementById("kpiProducts");
+const kpiProjects = document.getElementById("kpiProjects");
+const kpiStudents = document.getElementById("kpiStudents");
+const kpiSales = document.getElementById("kpiSales");
+const businessList = document.getElementById("businessList");
+const projectsList = document.getElementById("projectsList");
+const studentsList = document.getElementById("studentsList");
+const catalogGrid = document.getElementById("catalogGrid");
+const searchResults = document.getElementById("searchResults");
+const dashboardSummary = document.getElementById("dashboardSummary");
+
+const chartCtx = document.getElementById("businessChart");
+const dashboardChart =
+  chartCtx && typeof Chart !== "undefined"
+    ? new Chart(chartCtx, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: "Ventas (L)",
+              data: [],
+              borderColor: "#2563eb",
+              backgroundColor: "rgba(37,99,235,.22)",
+              yAxisID: "ySales",
+              tension: 0.35,
+            },
+            {
+              label: "Crecimiento (%)",
+              data: [],
+              borderColor: "#22c55e",
+              backgroundColor: "rgba(34,197,94,.18)",
+              yAxisID: "yGrowth",
+              tension: 0.35,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "bottom" } },
+          scales: {
+            ySales: { type: "linear", position: "left" },
+            yGrowth: { type: "linear", position: "right", grid: { drawOnChartArea: false } },
+          },
+        },
+      })
+    : null;
+
+function setMessage(id, text, isError = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  el.style.color = isError ? "#ef4444" : "#9ca3af";
+}
+
+function renderBusinesses() {
+  if (state.businesses.length === 0) {
+    businessList.innerHTML = '<p class="empty">No hay emprendimientos registrados.</p>';
+    return;
+  }
+  businessList.innerHTML = state.businesses
+    .map(
+      (b) => `
+      <article class="item">
+        <h3>${b.business_name}</h3>
+        <p><strong>Propietario:</strong> ${b.owner_name}</p>
+        <p><strong>Rubro:</strong> ${b.service_category}</p>
+        <p><strong>Ubicacion:</strong> ${b.location}</p>
+        <p><strong>Productos:</strong> ${b.products_count}</p>
+        <button class="small-btn" data-dashboard-id="${b.id}">Ver dashboard</button>
+      </article>
+    `
+    )
+    .join("");
+}
+
+function renderProjects() {
+  if (state.projects.length === 0) {
+    projectsList.innerHTML = '<p class="empty">No hay proyectos registrados.</p>';
+    return;
+  }
+  projectsList.innerHTML = state.projects
+    .map(
+      (p) => `
+      <article class="item">
+        <h3>${p.project_title}</h3>
+        <p><strong>Categoria:</strong> ${p.category}</p>
+        <p><strong>Estado:</strong> ${p.status}</p>
+        <p><strong>Inicio:</strong> ${p.start_date}</p>
+        <p>${p.description}</p>
+      </article>
+    `
+    )
+    .join("");
+}
+
+function renderStudents() {
+  if (state.students.length === 0) {
+    studentsList.innerHTML = '<p class="empty">No hay estudiantes registrados.</p>';
+    return;
+  }
+  studentsList.innerHTML = state.students
+    .map(
+      (s) => `
+      <article class="item">
+        <h3>${s.full_name}</h3>
+        <p><strong>Edad:</strong> ${s.age} | <strong>Carrera:</strong> ${s.career}</p>
+        <p><strong>DNI:</strong> ${s.dni}</p>
+        <p><strong>Cuenta:</strong> ${s.account_number}</p>
+        <p><strong>Email:</strong> ${s.email || "-"}</p>
+        <p><strong>Telefono:</strong> ${s.phone || "-"}</p>
+      </article>
+    `
+    )
+    .join("");
+}
+
+function renderCatalog() {
+  if (state.products.length === 0) {
+    catalogGrid.innerHTML = '<p class="empty">No hay productos en el catalogo.</p>';
+    return;
+  }
+  catalogGrid.innerHTML = state.products
+    .map(
+      (p) => `
+      <article class="product-card">
+        <div class="product-image-wrap">
+          <img src="${p.image_url}" alt="${p.product_name}" loading="lazy">
+        </div>
+        <div class="product-info">
+          <h3>${p.product_name}</h3>
+          <p>${p.business_name} - ${p.owner_name}</p>
+          <strong>${money(p.price)}</strong>
+        </div>
+      </article>
+    `
+    )
+    .join("");
+}
+
+function fillBusinessSelects() {
+  const selects = [
+    document.getElementById("productBusinessSelect"),
+    document.getElementById("dashboardBusinessSelect"),
+    document.getElementById("metricBusinessSelect"),
+  ];
+  const options = state.businesses
+    .map((b) => `<option value="${b.id}">${b.business_name} (${b.owner_name})</option>`)
+    .join("");
+  selects.forEach((select) => {
+    if (!select) return;
+    select.innerHTML = options;
+  });
+}
+
+function renderOverview(overview) {
+  kpiBusinesses.textContent = String(overview.total_businesses || 0);
+  kpiProducts.textContent = String(overview.total_products || 0);
+  kpiProjects.textContent = String(overview.total_projects || 0);
+  kpiStudents.textContent = String(overview.total_students || 0);
+  kpiSales.textContent = money(overview.total_sales || 0);
+}
+
+async function fetchJson(url, options = {}) {
+  const res = await fetch(url, options);
+  const json = await res.json();
+  if (!res.ok || json.error) {
+    throw new Error(json.error || "Error de servidor");
+  }
+  return json;
+}
+
+async function loadProducts() {
+  const json = await fetchJson("/api/products");
+  state.products = json.data || [];
+  renderCatalog();
+}
+
+async function loadBootstrap() {
+  const json = await fetchJson("/api/bootstrap");
+  state.businesses = json.entrepreneurships || [];
+  state.projects = json.projects || [];
+  state.students = json.students || [];
+  renderOverview(json.dashboard_overview || {});
+  renderBusinesses();
+  renderProjects();
+  renderStudents();
+  fillBusinessSelects();
+  await loadProducts();
+}
+
+async function postForm(url, formElement) {
+  const data = Object.fromEntries(new FormData(formElement).entries());
+  return fetchJson(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+function hasOnlyLettersAndSpaces(value) {
+  return /^[A-Za-zÁÉÍÓÚáéíóúÑñ ]+$/.test(value);
+}
+
+function enforceEightDigitMoneyInput(input) {
+  if (!input) return;
+  input.addEventListener("input", () => {
+    let raw = String(input.value || "").replace(",", ".");
+    if (raw === "") return;
+
+    raw = raw.replace(/[^\d.]/g, "");
+    const parts = raw.split(".");
+    let intPart = parts[0].slice(0, 8);
+    let decimalPart = parts.length > 1 ? parts.slice(1).join("").slice(0, 2) : "";
+    input.value = decimalPart !== "" ? `${intPart}.${decimalPart}` : intPart;
+  });
+}
+
+enforceEightDigitMoneyInput(document.querySelector('input[name="price"]'));
+enforceEightDigitMoneyInput(document.querySelector('input[name="sales_amount"]'));
+
+document.getElementById("businessForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const formData = new FormData(e.target);
+  const fields = ["business_name", "owner_name", "service_category", "location"];
+  for (const field of fields) {
+    const value = String(formData.get(field) || "").trim();
+    if (value.length === 0 || value.length > 50 || !hasOnlyLettersAndSpaces(value)) {
+      setMessage("businessMsg", "Por favor ingresa datos validos del emprendimiento: solo letras y maximo 50 caracteres.", true);
+      return;
+    }
+  }
+  try {
+    const res = await postForm("/api/entrepreneurships", e.target);
+    setMessage("businessMsg", res.message);
+    e.target.reset();
+    await loadBootstrap();
+  } catch (error) {
+    setMessage("businessMsg", error.message, true);
+  }
+});
+
+document.getElementById("productForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const formData = new FormData(e.target);
+  const productName = String(formData.get("product_name") || "").trim();
+  const priceRaw = String(formData.get("price") || "").trim();
+  const imageFile = formData.get("image_file");
+
+  if (!hasOnlyLettersAndSpaces(productName) || productName.length > 50) {
+    setMessage("productMsg", "Por favor ingresa un nombre de producto valido (solo letras y maximo 50 caracteres).", true);
+    return;
+  }
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(priceRaw) || Number(priceRaw) <= 0) {
+    setMessage("productMsg", "Por favor ingresa un precio mayor a 0 y con maximo 8 digitos.", true);
+    return;
+  }
+  if (!(imageFile instanceof File) || imageFile.size <= 0) {
+    setMessage("productMsg", "Por favor ingresa una fotografia del dispositivo.", true);
+    return;
+  }
+
+  try {
+    const res = await fetchJson("/api/products", {
+      method: "POST",
+      body: formData,
+    });
+    setMessage("productMsg", res.message);
+    e.target.reset();
+    await loadBootstrap();
+  } catch (error) {
+    setMessage("productMsg", error.message, true);
+  }
+});
+
+document.getElementById("projectForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const res = await postForm("/api/projects", e.target);
+    setMessage("projectMsg", res.message);
+    e.target.reset();
+    await loadBootstrap();
+  } catch (error) {
+    setMessage("projectMsg", error.message, true);
+  }
+});
+
+document.getElementById("studentForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const formData = new FormData(e.target);
+  const fullName = String(formData.get("full_name") || "").trim();
+  const career = String(formData.get("career") || "").trim();
+  const dni = String(formData.get("dni") || "").trim();
+  const account = String(formData.get("account_number") || "").trim();
+  const age = Number(formData.get("age") || 0);
+
+  if (!hasOnlyLettersAndSpaces(fullName) || fullName.length > 50) {
+    setMessage("studentMsg", "Por favor ingresa un nombre valido: solo letras y maximo 50 caracteres.", true);
+    return;
+  }
+  if (!hasOnlyLettersAndSpaces(career) || career.length > 50) {
+    setMessage("studentMsg", "Por favor ingresa una carrera valida: solo letras y maximo 50 caracteres.", true);
+    return;
+  }
+  if (!/^\d{13}$/.test(dni)) {
+    setMessage("studentMsg", "Por favor ingresa un DNI de 13 digitos numericos.", true);
+    return;
+  }
+  if (!/^\d{11}$/.test(account)) {
+    setMessage("studentMsg", "Por favor ingresa un numero de cuenta de 11 digitos numericos.", true);
+    return;
+  }
+  if (age < 15 || age > 99) {
+    setMessage("studentMsg", "Por favor ingresa una edad entre 15 y 99.", true);
+    return;
+  }
+
+  try {
+    const res = await postForm("/api/students", e.target);
+    setMessage("studentMsg", res.message);
+    e.target.reset();
+    await loadBootstrap();
+  } catch (error) {
+    setMessage("studentMsg", error.message, true);
+  }
+});
+
+document.getElementById("metricForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const formData = new FormData(e.target);
+  const month = String(formData.get("month_label") || "").trim();
+  const sales = String(formData.get("sales_amount") || "").trim();
+  if (!/^[A-Za-zÁÉÍÓÚáéíóúÑñ0-9 ]{1,30}$/.test(month)) {
+    setMessage("metricMsg", "Por favor ingresa un mes valido (solo letras, numeros y maximo 30 caracteres).", true);
+    return;
+  }
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(sales) || Number(sales) <= 0) {
+    setMessage("metricMsg", "Por favor ingresa ventas mayores a 0 y con maximo 8 digitos.", true);
+    return;
+  }
+  try {
+    const res = await postForm("/api/business-metrics", e.target);
+    setMessage("metricMsg", res.message);
+    e.target.reset();
+    await loadBootstrap();
+  } catch (error) {
+    setMessage("metricMsg", error.message, true);
+  }
+});
+
+async function loadDashboardByBusinessId(businessId) {
+  const json = await fetchJson(`/api/dashboard?entrepreneurship_id=${encodeURIComponent(businessId)}`);
+  dashboardSummary.textContent = `Negocio: ${json.business.business_name} | Meses: ${json.summary.months} | Ventas: ${money(json.summary.total_sales)} | Clientes: ${json.summary.total_customers}`;
+
+  if (dashboardChart) {
+    dashboardChart.data.labels = (json.metrics || []).map((m) => m.month_label);
+    dashboardChart.data.datasets[0].data = (json.metrics || []).map((m) => m.sales_amount);
+    dashboardChart.data.datasets[1].data = (json.metrics || []).map((m) => m.growth_percent);
+    dashboardChart.update();
+  }
+}
+
+document.getElementById("dashboardForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const businessId = document.getElementById("dashboardBusinessSelect").value;
+  if (!businessId) return;
+  try {
+    await loadDashboardByBusinessId(businessId);
+  } catch (error) {
+    dashboardSummary.textContent = error.message;
+  }
+});
+
+businessList.addEventListener("click", async (e) => {
+  const button = e.target.closest("[data-dashboard-id]");
+  if (!button) return;
+  const id = button.getAttribute("data-dashboard-id");
+  document.getElementById("dashboardBusinessSelect").value = id;
+  document.querySelector('[data-tab="dashboard"]').click();
+  await loadDashboardByBusinessId(id);
+});
+
+document.getElementById("searchForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = document.getElementById("searchInput").value.trim();
+  const category = document.getElementById("searchCategory").value;
+  if (!q) return;
+
+  try {
+    const json = await fetchJson(`/api/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}`);
+    const items = json.results || [];
+    if (items.length === 0) {
+      searchResults.innerHTML = "<p class='empty'>Sin resultados.</p>";
+      return;
+    }
+    searchResults.innerHTML = items
+      .map((r) => `<article class="search-item"><strong>${r.type}</strong> - ${r.title}<br><span>${r.subtitle}</span></article>`)
+      .join("");
+  } catch (error) {
+    searchResults.innerHTML = `<p class='empty'>${error.message}</p>`;
+  }
+});
+
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+  });
+});
+
+loadBootstrap().then(() => {
+  const selected = document.getElementById("dashboardBusinessSelect").value;
+  if (selected) {
+    loadDashboardByBusinessId(selected).catch(() => {
+      dashboardSummary.textContent = "Aun no hay metricas para este negocio.";
+    });
+  }
+});
