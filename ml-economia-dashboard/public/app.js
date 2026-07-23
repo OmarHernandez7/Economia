@@ -3,6 +3,8 @@ const state = {
   projects: [],
   students: [],
   products: [],
+  projectPhotos: [],
+  currentProjectId: null,
 };
 
 const money = (value) => `L ${Number(value || 0).toFixed(2)}`;
@@ -17,6 +19,9 @@ const studentsList = document.getElementById("studentsList");
 const catalogGrid = document.getElementById("catalogGrid");
 const searchResults = document.getElementById("searchResults");
 const dashboardSummary = document.getElementById("dashboardSummary");
+const projectPhotosContainer = document.getElementById("projectPhotosContainer");
+const logoutBtn = document.getElementById("logoutBtn");
+const userBadge = document.getElementById("userBadge");
 
 const chartCtx = document.getElementById("businessChart");
 const dashboardChart =
@@ -29,16 +34,16 @@ const dashboardChart =
             {
               label: "Ventas (L)",
               data: [],
-              borderColor: "#2563eb",
-              backgroundColor: "rgba(37,99,235,.22)",
+              borderColor: "#0f172a",
+              backgroundColor: "rgba(251,191,36,.22)",
               yAxisID: "ySales",
               tension: 0.35,
             },
             {
               label: "Crecimiento (%)",
               data: [],
-              borderColor: "#22c55e",
-              backgroundColor: "rgba(34,197,94,.18)",
+              borderColor: "#2563eb",
+              backgroundColor: "rgba(37,99,235,.18)",
               yAxisID: "yGrowth",
               tension: 0.35,
             },
@@ -98,6 +103,33 @@ function renderProjects() {
         <p><strong>Estado:</strong> ${p.status}</p>
         <p><strong>Inicio:</strong> ${p.start_date}</p>
         <p>${p.description}</p>
+        <button class="small-btn" data-project-id="${p.id}">Ver proyecto</button>
+      </article>
+    `
+    )
+    .join("");
+}
+
+function renderProjectPhotos() {
+  if (state.projectPhotos.length === 0) {
+    projectPhotosContainer.innerHTML = '<p class="empty">No hay fotos en este proyecto.</p>';
+    return;
+  }
+  projectPhotosContainer.innerHTML = state.projectPhotos
+    .map(
+      (photo) => `
+      <article class="photo-card">
+        <div class="photo-image-wrap">
+          <img src="${photo.image_url}" alt="${photo.photo_title}" loading="lazy">
+        </div>
+        <div class="photo-info">
+          <h4>${photo.photo_title}</h4>
+          <p>${photo.description || 'Sin descripcion'}</p>
+          <small>${new Date(photo.created_at).toLocaleDateString('es-ES')}</small>
+          <div class="photo-actions">
+            <button class="delete-photo-btn" data-id="${photo.id}">Eliminar</button>
+          </div>
+        </div>
       </article>
     `
     )
@@ -163,6 +195,26 @@ function fillBusinessSelects() {
   });
 }
 
+function fillProjectSelects() {
+  const select = document.getElementById("photoProjectSelect");
+  if (!select) return;
+  const options = state.projects
+    .map((p) => `<option value="${p.id}">${p.project_title}</option>`)
+    .join("");
+  select.innerHTML = options;
+}
+
+async function loadProjectPhotos(projectId) {
+  try {
+    const json = await fetchJson(`/api/project-photos?project_id=${encodeURIComponent(projectId)}`);
+    state.projectPhotos = json.data || [];
+    state.currentProjectId = projectId;
+    renderProjectPhotos();
+  } catch (error) {
+    projectPhotosContainer.innerHTML = `<p class="empty">${error.message}</p>`;
+  }
+}
+
 function renderOverview(overview) {
   kpiBusinesses.textContent = String(overview.total_businesses || 0);
   kpiProducts.textContent = String(overview.total_products || 0);
@@ -180,6 +232,32 @@ async function fetchJson(url, options = {}) {
   return json;
 }
 
+async function loadUserSession() {
+  try {
+    const json = await fetchJson('/api/auth/check');
+    if (!json.authenticated) {
+      window.location.href = '/login.php';
+      return false;
+    }
+    if (userBadge) {
+      userBadge.textContent = `Bienvenido, ${json.user.full_name}`;
+    }
+    return true;
+  } catch {
+    window.location.href = '/login.php';
+    return false;
+  }
+}
+
+logoutBtn?.addEventListener('click', async () => {
+  try {
+    await fetchJson('/api/auth/logout', { method: 'POST' });
+  } catch {
+    // Ignorar cualquier error y redirigir de todas formas.
+  }
+  window.location.href = '/login.php';
+});
+
 async function loadProducts() {
   const json = await fetchJson("/api/products");
   state.products = json.data || [];
@@ -196,6 +274,7 @@ async function loadBootstrap() {
   renderProjects();
   renderStudents();
   fillBusinessSelects();
+  fillProjectSelects();
   await loadProducts();
 }
 
@@ -294,6 +373,42 @@ document.getElementById("projectForm").addEventListener("submit", async (e) => {
     setMessage("projectMsg", error.message, true);
   }
 });
+
+document.getElementById("projectPhotoForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const formData = new FormData(e.target);
+  const projectId = formData.get("project_id");
+  const photoTitle = String(formData.get("photo_title") || "").trim();
+  const imageFile = formData.get("image_file");
+
+  if (!projectId) {
+    setMessage("projectPhotoMsg", "Por favor selecciona un proyecto.", true);
+    return;
+  }
+  if (photoTitle.length === 0 || photoTitle.length > 100) {
+    setMessage("projectPhotoMsg", "Por favor ingresa un titulo de foto (1-100 caracteres).", true);
+    return;
+  }
+  if (!(imageFile instanceof File) || imageFile.size <= 0) {
+    setMessage("projectPhotoMsg", "Por favor ingresa una fotografia.", true);
+    return;
+  }
+
+  try {
+    const res = await fetchJson("/api/project-photos", {
+      method: "POST",
+      body: formData,
+    });
+    setMessage("projectPhotoMsg", res.message);
+    e.target.reset();
+    if (state.currentProjectId) {
+      await loadProjectPhotos(state.currentProjectId);
+    }
+  } catch (error) {
+    setMessage("projectPhotoMsg", error.message, true);
+  }
+});
+
 
 document.getElementById("studentForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -411,6 +526,31 @@ document.getElementById("searchForm").addEventListener("submit", async (e) => {
   }
 });
 
+projectsList.addEventListener("click", async (e) => {
+  const button = e.target.closest("[data-project-id]");
+  if (!button) return;
+  const projectId = button.getAttribute("data-project-id");
+  await loadProjectPhotos(projectId);
+  document.querySelector('[data-tab="proyectos"]').click();
+});
+
+projectPhotosContainer.addEventListener("click", async (e) => {
+  const button = e.target.closest(".delete-photo-btn");
+  if (!button) return;
+  const photoId = button.getAttribute("data-id");
+  if (!confirm("¿Estás seguro de que deseas eliminar esta foto?")) return;
+  try {
+    const res = await fetchJson(`/api/project-photos?id=${encodeURIComponent(photoId)}`, {
+      method: "DELETE",
+    });
+    if (res.ok && state.currentProjectId) {
+      await loadProjectPhotos(state.currentProjectId);
+    }
+  } catch (error) {
+    alert("Error al eliminar la foto: " + error.message);
+  }
+});
+
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
@@ -420,11 +560,16 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
   });
 });
 
-loadBootstrap().then(() => {
-  const selected = document.getElementById("dashboardBusinessSelect").value;
-  if (selected) {
-    loadDashboardByBusinessId(selected).catch(() => {
-      dashboardSummary.textContent = "Aun no hay metricas para este negocio.";
-    });
+loadUserSession().then((authenticated) => {
+  if (!authenticated) {
+    return;
   }
+  loadBootstrap().then(() => {
+    const selected = document.getElementById("dashboardBusinessSelect").value;
+    if (selected) {
+      loadDashboardByBusinessId(selected).catch(() => {
+        dashboardSummary.textContent = "Aun no hay metricas para este negocio.";
+      });
+    }
+  });
 });

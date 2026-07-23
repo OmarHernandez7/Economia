@@ -10,7 +10,7 @@
 <body class="app">
     <main class="container">
         <header class="app-header">
-            <h1>Sistema de Registro de Emprendimientos</h1>
+            <h1>Sistema de registro academico y sistematización de FCEAC</h1>
             <p class="subtitle">Gestion de negocios, proyectos de investigación, estudiantes y dashboard de crecimiento.</p>
         </header>
 

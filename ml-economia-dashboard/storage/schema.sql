@@ -57,3 +57,12 @@ CREATE TABLE IF NOT EXISTS students (
   UNIQUE KEY uq_students_dni (dni),
   UNIQUE KEY uq_students_account (account_number)
 );
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(80) NOT NULL,
+  email VARCHAR(120) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role VARCHAR(40) NOT NULL DEFAULT 'admin',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
