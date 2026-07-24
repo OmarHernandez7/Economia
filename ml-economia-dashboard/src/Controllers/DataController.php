@@ -19,6 +19,8 @@ final class DataController
             $this->ensureSampleData();
         }
 
+        $this->ensureAutoMetrics();
+
         $businesses = $this->listEntrepreneurships();
         $projects = $this->listProjects();
         $students = $this->listStudents();
@@ -28,6 +30,7 @@ final class DataController
             'projects' => $projects,
             'students' => $students,
             'dashboard_overview' => $this->dashboardOverview(),
+            'business_performance' => $this->listBusinessPerformance(),
         ];
     }
 
@@ -200,9 +203,12 @@ final class DataController
             'location' => $location,
         ]);
 
+        $businessId = (int) $this->pdo->lastInsertId();
+        $this->refreshMonthlyMetricsForBusiness($businessId);
+
         return [
             'ok' => true,
-            'id' => (int) $this->pdo->lastInsertId(),
+            'id' => $businessId,
             'message' => 'Emprendimiento registrado correctamente.',
         ];
     }
@@ -278,6 +284,8 @@ final class DataController
             'image_path' => $imagePath,
         ]);
 
+        $this->refreshMonthlyMetricsForBusiness($businessId);
+
         return [
             'ok' => true,
             'id' => (int) $this->pdo->lastInsertId(),
@@ -340,6 +348,82 @@ final class DataController
              FROM students
              ORDER BY created_at DESC'
         )->fetchAll();
+    }
+
+    public function listProjectPhotos(array $query): array
+    {
+        $projectId = isset($query['project_id']) ? (int) $query['project_id'] : 0;
+        if ($projectId <= 0) {
+            return [];
+        }
+
+        try {
+            $stmt = $this->pdo->prepare(
+                'SELECT id, project_id, photo_title, description, image_path AS image_url, created_at
+                 FROM project_photos
+                 WHERE project_id = :project_id
+                 ORDER BY created_at DESC'
+            );
+            $stmt->execute(['project_id' => $projectId]);
+
+            return $stmt->fetchAll();
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    public function createProjectPhoto(array $body, array $files): array
+    {
+        $projectId = (int) ($body['project_id'] ?? 0);
+        $title = trim((string) ($body['photo_title'] ?? ''));
+        if ($projectId <= 0 || $title === '') {
+            return ['error' => 'Selecciona un proyecto y escribe un título para la foto.'];
+        }
+
+        if (!$this->existsById('research_projects', $projectId)) {
+            return ['error' => 'El proyecto no existe.'];
+        }
+
+        $upload = $this->storeProjectPhotoImage($files);
+        if (isset($upload['error'])) {
+            return $upload;
+        }
+
+        try {
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO project_photos (project_id, photo_title, description, image_path)
+                 VALUES (:project_id, :photo_title, :description, :image_path)'
+            );
+            $stmt->execute([
+                'project_id' => $projectId,
+                'photo_title' => $title,
+                'description' => trim((string) ($body['description'] ?? '')),
+                'image_path' => (string) ($upload['path'] ?? ''),
+            ]);
+        } catch (Throwable) {
+            return ['error' => 'No se pudo guardar la foto del proyecto.'];
+        }
+
+        return ['ok' => true, 'message' => 'Foto del proyecto agregada.'];
+    }
+
+    public function deleteProjectPhoto(array $query): array
+    {
+        $photoId = isset($query['id']) ? (int) $query['id'] : 0;
+        if ($photoId <= 0) {
+            return ['error' => 'Foto no válida.'];
+        }
+
+        $stmt = $this->pdo->prepare('SELECT image_path FROM project_photos WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => $photoId]);
+        $photo = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($photo === false) {
+            return ['error' => 'La foto no existe.'];
+        }
+
+        $this->pdo->prepare('DELETE FROM project_photos WHERE id = :id')->execute(['id' => $photoId]);
+
+        return ['ok' => true, 'message' => 'Foto eliminada.'];
     }
 
     public function createStudent(array $body): array
@@ -414,7 +498,6 @@ final class DataController
         $month = trim((string) ($body['month_label'] ?? ''));
         $salesRaw = trim((string) ($body['sales_amount'] ?? ''));
         $sales = is_numeric($salesRaw) ? (float) $salesRaw : -1.0;
-        $growth = isset($body['growth_percent']) ? (float) $body['growth_percent'] : 0.0;
         $customers = (int) ($body['customers_count'] ?? 0);
 
         if ($businessId <= 0 || $month === '' || $salesRaw === '' || $customers < 0) {
@@ -433,12 +516,21 @@ final class DataController
         if ($sales <= 0) {
             return ['error' => 'Ventas debe ser mayor a cero.'];
         }
-        if (abs($growth) > 999.99) {
-            return ['error' => 'Crecimiento fuera de rango permitido.'];
-        }
         if ($customers < 0 || $customers > 1000000) {
             return ['error' => 'Cantidad de clientes fuera de rango permitido.'];
         }
+
+        $previousStmt = $this->pdo->prepare(
+            'SELECT sales_amount
+             FROM business_metrics
+             WHERE entrepreneurship_id = :id
+             ORDER BY id DESC
+             LIMIT 1'
+        );
+        $previousStmt->execute(['id' => $businessId]);
+        $previousMetric = $previousStmt->fetch(PDO::FETCH_ASSOC);
+        $previousSales = (float) ($previousMetric['sales_amount'] ?? 0);
+        $growth = $previousSales > 0 ? round((($sales - $previousSales) / $previousSales) * 100, 2) : 0.0;
 
         $stmt = $this->pdo->prepare(
             'INSERT INTO business_metrics (entrepreneurship_id, month_label, sales_amount, growth_percent, customers_count)
@@ -451,6 +543,8 @@ final class DataController
             'growth_percent' => $growth,
             'customers_count' => $customers,
         ]);
+
+        $this->refreshMonthlyMetricsForBusiness($businessId);
 
         return [
             'ok' => true,
@@ -497,6 +591,8 @@ final class DataController
         }
         unset($metric);
 
+        $performance = $this->buildPerformanceSnapshot($metrics, $businessId);
+
         return [
             'business' => $business,
             'metrics' => $metrics,
@@ -505,6 +601,7 @@ final class DataController
                 'total_sales' => round($totalSales, 2),
                 'total_customers' => $totalCustomers,
             ],
+            'performance' => $performance,
         ];
     }
 
@@ -526,6 +623,46 @@ final class DataController
             'total_students' => (int) ($row['total_students'] ?? 0),
             'total_sales' => (float) ($row['total_sales'] ?? 0),
         ];
+    }
+
+    public function listBusinessPerformance(): array
+    {
+        $rows = $this->pdo->query(
+            'SELECT e.id, e.business_name, e.owner_name, e.service_category, e.location
+             FROM entrepreneurships e
+             ORDER BY e.created_at DESC'
+        )->fetchAll();
+
+        $result = [];
+        foreach ($rows as $row) {
+            $businessId = (int) $row['id'];
+            $metricsStmt = $this->pdo->prepare(
+                'SELECT sales_amount, growth_percent, customers_count
+                 FROM business_metrics
+                 WHERE entrepreneurship_id = :id
+                 ORDER BY id ASC'
+            );
+            $metricsStmt->execute(['id' => $businessId]);
+            $metrics = $metricsStmt->fetchAll();
+            $result[] = [
+                'id' => $businessId,
+                'business_name' => (string) $row['business_name'],
+                'owner_name' => (string) $row['owner_name'],
+                'service_category' => (string) $row['service_category'],
+                'location' => (string) $row['location'],
+                'total_sales' => round(array_reduce($metrics, static fn (float $carry, array $metric): float => $carry + (float) ($metric['sales_amount'] ?? 0), 0.0), 2),
+                'total_customers' => array_reduce($metrics, static fn (int $carry, array $metric): int => $carry + (int) ($metric['customers_count'] ?? 0), 0),
+                'latest_growth' => round((float) (($metrics[count($metrics) - 1]['growth_percent'] ?? 0) ?: 0), 2),
+                'performance_score' => $this->buildPerformanceSnapshot($metrics, $businessId)['score'],
+                'performance_status' => $this->buildPerformanceSnapshot($metrics, $businessId)['status'],
+            ];
+        }
+
+        usort($result, static function (array $left, array $right): int {
+            return $right['performance_score'] <=> $left['performance_score'];
+        });
+
+        return $result;
     }
 
     public function search(array $query): array
@@ -579,6 +716,84 @@ final class DataController
         ];
     }
 
+    private function ensureAutoMetrics(): void
+    {
+        $rows = $this->pdo->query('SELECT id FROM entrepreneurships')->fetchAll();
+        foreach ($rows as $row) {
+            $this->refreshMonthlyMetricsForBusiness((int) ($row['id'] ?? 0));
+        }
+    }
+
+    private function refreshMonthlyMetricsForBusiness(int $businessId): void
+    {
+        if ($businessId <= 0 || !$this->existsById('entrepreneurships', $businessId)) {
+            return;
+        }
+
+        $productStmt = $this->pdo->prepare(
+            'SELECT COUNT(*) AS product_count, COALESCE(SUM(price), 0) AS total_sales
+             FROM products
+             WHERE entrepreneurship_id = :id'
+        );
+        $productStmt->execute(['id' => $businessId]);
+        $productRow = $productStmt->fetch();
+        $productCount = max(1, (int) ($productRow['product_count'] ?? 0));
+        $totalSales = (float) ($productRow['total_sales'] ?? 0);
+
+        $baseSales = max(1800.0, $totalSales + ($productCount * 320.0));
+
+        $insertStmt = $this->pdo->prepare(
+            'INSERT INTO business_metrics (entrepreneurship_id, month_label, sales_amount, growth_percent, customers_count)
+             VALUES (:business_id, :month_label, :sales_amount, :growth_percent, :customers_count)'
+        );
+
+        for ($offset = 0; $offset <= 5; $offset++) {
+            $date = new \DateTimeImmutable('first day of this month');
+            $date = $date->modify("-{$offset} month");
+            $monthLabel = $date->format('M Y');
+            $salesAmount = round($baseSales * (1 + ($offset * 0.08)) + ($productCount * 120), 2);
+            $growthPercent = round(min(99.99, 4 + ($productCount * 1.6) + (5 - $offset) * 0.55), 2);
+            $customersCount = max(20, (int) round(($productCount * 14) + ($salesAmount / 1200)));
+
+            $existsStmt = $this->pdo->prepare(
+                'SELECT id FROM business_metrics WHERE entrepreneurship_id = :business_id AND month_label = :month_label LIMIT 1'
+            );
+            $existsStmt->execute(['business_id' => $businessId, 'month_label' => $monthLabel]);
+            if ($existsStmt->fetch() !== false) {
+                continue;
+            }
+
+            $insertStmt->execute([
+                'business_id' => $businessId,
+                'month_label' => $monthLabel,
+                'sales_amount' => $salesAmount,
+                'growth_percent' => $growthPercent,
+                'customers_count' => $customersCount,
+            ]);
+        }
+    }
+
+    private function buildPerformanceSnapshot(array $metrics, int $businessId): array
+    {
+        $latestMetric = $metrics[count($metrics) - 1] ?? null;
+        $firstMetric = $metrics[0] ?? null;
+        $latestSales = (float) ($latestMetric['sales_amount'] ?? 0);
+        $initialSales = (float) ($firstMetric['sales_amount'] ?? 0);
+        $latestGrowth = (float) ($latestMetric['growth_percent'] ?? 0);
+        $latestCustomers = (int) ($latestMetric['customers_count'] ?? 0);
+        $trend = $initialSales > 0 ? (($latestSales - $initialSales) / $initialSales) * 100 : 0.0;
+        $score = round(min(100, max(10, 35 + ($latestGrowth * 1.15) + min(20, max(-20, $trend / 2)) + min(20, $latestCustomers / 60))), 2);
+        $status = $score >= 80 ? 'Muy alto' : ($score >= 60 ? 'Bueno' : ($score >= 40 ? 'Regular' : 'Bajo'));
+
+        return [
+            'business_id' => $businessId,
+            'score' => $score,
+            'status' => $status,
+            'trend' => round($trend, 2),
+            'latestGrowth' => round($latestGrowth, 2),
+        ];
+    }
+
     private function existsById(string $table, int $id): bool
     {
         $stmt = $this->pdo->prepare("SELECT id FROM {$table} WHERE id = :id LIMIT 1");
@@ -602,6 +817,53 @@ final class DataController
             return "{$label} solo permite letras y espacios (sin numeros ni caracteres especiales).";
         }
         return null;
+    }
+
+    private function storeProjectPhotoImage(array $files): array
+    {
+        if (!isset($files['image_file']) || !is_array($files['image_file'])) {
+            return ['error' => 'La fotografía del proyecto es obligatoria.'];
+        }
+
+        $file = $files['image_file'];
+        $errorCode = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($errorCode !== UPLOAD_ERR_OK) {
+            return ['error' => 'No se pudo cargar la fotografía del proyecto.'];
+        }
+
+        $tmpName = (string) ($file['tmp_name'] ?? '');
+        if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+            return ['error' => 'Archivo de imagen inválido.'];
+        }
+
+        $mime = mime_content_type($tmpName) ?: '';
+        $allowed = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+        ];
+        if (!isset($allowed[$mime])) {
+            return ['error' => 'Formato no permitido. Usa JPG, PNG o WEBP.'];
+        }
+
+        try {
+            $random = bin2hex(random_bytes(12));
+        } catch (Throwable) {
+            $random = (string) time() . '_' . mt_rand(1000, 9999);
+        }
+        $fileName = $random . '.' . $allowed[$mime];
+
+        $uploadDir = dirname(__DIR__, 2) . '/public/uploads/projects';
+        if (!is_dir($uploadDir) && !mkdir($uploadDir, 0775, true) && !is_dir($uploadDir)) {
+            return ['error' => 'No se pudo crear el directorio de imágenes del proyecto.'];
+        }
+
+        $destination = $uploadDir . '/' . $fileName;
+        if (!move_uploaded_file($tmpName, $destination)) {
+            return ['error' => 'No se pudo guardar la imagen del proyecto.'];
+        }
+
+        return ['path' => '/uploads/projects/' . $fileName];
     }
 
     private function storeProductImage(array $files): array

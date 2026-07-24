@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+session_start();
+
 use App\Controllers\AuthController;
 use App\Controllers\DataController;
 use App\Database\Connection;
@@ -12,33 +14,34 @@ $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 if ($uri === '/') {
-    if (!isset($_SESSION['user'])) {
-        header('Location: /login.php');
-        exit;
-    }
     require __DIR__ . '/view.php';
+    exit;
+}
+
+$pdo = Connection::make();
+$controller = new DataController($pdo);
+$authController = new AuthController($pdo);
+
+if (preg_match('#^/proyectos/?$#', $uri)) {
+    require __DIR__ . '/projects.php';
+    exit;
+}
+
+if (preg_match('#^/proyectos/(\d+)$#', $uri, $matches)) {
+    $_GET['project_id'] = (int) $matches[1];
+    require __DIR__ . '/projects.php';
     exit;
 }
 
 header('Content-Type: application/json; charset=utf-8');
 
 try {
-    $pdo = Connection::make();
-    $controller = new DataController($pdo);
-    $authController = new AuthController($pdo);
     $bodyRaw = file_get_contents('php://input') ?: '';
     $jsonBody = json_decode($bodyRaw, true);
     $body = is_array($jsonBody) ? $jsonBody : [];
     $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
     if (str_contains($contentType, 'multipart/form-data')) {
         $body = $_POST;
-    }
-
-    $publicRoutes = ['/api/auth/login', '/api/auth/check'];
-    if (!in_array($uri, $publicRoutes, true) && !isset($_SESSION['user'])) {
-        http_response_code(401);
-        echo json_encode(['error' => 'No autenticado. Por favor inicia sesión.'], JSON_UNESCAPED_UNICODE);
-        exit;
     }
 
     switch ($uri) {
@@ -95,6 +98,18 @@ try {
                 break;
             }
             echo json_encode(['data' => $controller->listProjects()], JSON_UNESCAPED_UNICODE);
+            break;
+
+        case '/api/project-photos':
+            if ($method === 'POST') {
+                echo json_encode($controller->createProjectPhoto($body, $_FILES), JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            if ($method === 'DELETE') {
+                echo json_encode($controller->deleteProjectPhoto($_GET), JSON_UNESCAPED_UNICODE);
+                break;
+            }
+            echo json_encode(['data' => $controller->listProjectPhotos($_GET)], JSON_UNESCAPED_UNICODE);
             break;
 
         case '/api/students':

@@ -15,6 +15,20 @@ echo "Base de datos verificada: {$dbName}\n";
 $pdoDb = Connection::make();
 $schema = file_get_contents(__DIR__ . '/../storage/schema.sql');
 $pdoDb->exec($schema);
+$pdoDb->exec(
+    'CREATE TABLE IF NOT EXISTS project_photos (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        project_id INT NOT NULL,
+        photo_title VARCHAR(100) NOT NULL,
+        description VARCHAR(500) NULL,
+        image_path VARCHAR(255) NOT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_project_photos_project (project_id),
+        CONSTRAINT fk_project_photos_project
+            FOREIGN KEY (project_id) REFERENCES research_projects(id)
+            ON DELETE CASCADE
+    )'
+);
 
 /**
  * Migraciones ligeras para compatibilidad con esquemas ya existentes.

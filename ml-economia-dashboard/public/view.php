@@ -99,8 +99,11 @@
                 </section>
 
                 <section class="panel">
-                    <h2>Listado de proyectos</h2>
-                    <div id="projectsList" class="list-grid"></div>
+                    <div class="section-header">
+                        <h2>Vista independiente de proyectos</h2>
+                        <a href="/proyectos" class="small-btn" style="text-decoration:none; display:inline-block;">Abrir listado y detalle</a>
+                    </div>
+                    <p class="empty">La lista completa y el detalle de cada proyecto se muestran en una vista separada, fuera del panel principal.</p>
                 </section>
             </div>
         </section>
@@ -150,7 +153,6 @@
                         </label>
                         <label>Mes<input type="text" name="month_label" maxlength="30" pattern="[A-Za-zÁÉÍÓÚáéíóúÑñ0-9 ]+" placeholder="Ej: Jul 2026" required></label>
                         <label>Ventas (L)<input type="number" step="0.01" min="0.01" max="99999999.99" name="sales_amount" placeholder="Ejemplo: 100.00" required></label>
-                        <label>Crecimiento (%)<input type="number" step="0.01" name="growth_percent" placeholder="Ejemplo: 5.50" required></label>
                         <label>Clientes<input type="number" min="0" name="customers_count" required></label>
                         <button type="submit">Guardar metrica</button>
                     </form>
@@ -159,8 +161,29 @@
             </div>
 
             <section class="panel">
-                <h2>Grafica de crecimiento y ventas</h2>
-                <div class="chart-wrap"><canvas id="businessChart"></canvas></div>
+                <h2>Panel ejecutivo de desempeño</h2>
+                <div class="dashboard-grid">
+                    <div class="dashboard-card">
+                        <div class="dashboard-label">Rendimiento general</div>
+                        <div id="performanceScore" class="dashboard-value">0%</div>
+                        <div id="performanceStatus" class="dashboard-caption">Sin datos</div>
+                    </div>
+                    <div class="dashboard-card">
+                        <div class="dashboard-label">Tendencia</div>
+                        <div id="performanceTrend" class="dashboard-value">0%</div>
+                        <div class="dashboard-caption">Variación entre el primer y último mes</div>
+                    </div>
+                    <div class="dashboard-card">
+                        <div class="dashboard-label">Último crecimiento</div>
+                        <div id="latestGrowth" class="dashboard-value">0%</div>
+                        <div class="dashboard-caption">Crecimiento del último periodo</div>
+                    </div>
+                </div>
+                <div class="chart-grid">
+                    <div class="chart-wrap"><canvas id="businessChart"></canvas></div>
+                    <div class="chart-wrap"><canvas id="businessPieChart"></canvas></div>
+                </div>
+                <div id="businessPerformanceList" class="performance-list"></div>
             </section>
         </section>
     </main>
