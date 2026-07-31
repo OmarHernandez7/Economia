@@ -74,7 +74,7 @@
 
             <section class="panel">
                 <h2>Listado de negocios existentes</h2>
-                <div id="businessList" class="list-grid"></div>
+                <div id="businessList" class="list-container"></div>
             </section>
 
             <section class="panel">
@@ -127,7 +127,7 @@
 
                 <section class="panel">
                     <h2>Listado de estudiantes</h2>
-                    <div id="studentsList" class="list-grid"></div>
+                    <div id="studentsList" class="list-container"></div>
                 </section>
             </div>
         </section>
